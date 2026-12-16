@@ -37,8 +37,10 @@ Two MPC configurations ship in `config/`; launch selection is by file, not by tu
 
 | Mode | Config | ref_vel | Path source | Startup |
 |---|---|---|---|---|
-| **Solo practice (default in `aichallenge_submit_launch`)** | `practice_config.yaml` | `ref_vel_dom.yaml` | closed csv loop (`circular_csv: true`), never waits for a trajectory topic | immediate |
-| Gate / topic-follow (`practice_mode:=false`) | `config.yaml` | `ref_vel.yaml` | `planning/scenario_planning/trajectory` when available, else the same closed csv loop | waits up to `trajectory_wait_timeout` (10 s via `mpc.launch.xml`) |
+| **Gate / 6 challenges (default in `aichallenge_submit_launch`)** | `config.yaml` | `ref_vel.yaml` | `planning/scenario_planning/trajectory` when available, else the same closed csv loop | waits up to `trajectory_wait_timeout` (10 s via `mpc.launch.xml`) |
+| Solo practice (`practice_mode:=true`) | `practice_config.yaml` | `ref_vel_dom.yaml` | closed csv loop (`circular_csv: true`), never waits for a trajectory topic | immediate |
+
+Gate-mode scenario coverage: obstacle avoidance is **on by default** in gate mode (`use_obstacle_avoidance` in `mpc.launch.xml`, forced off in practice mode) — MPC corridor constraints from the occupancy map plus `/v2x/vehicle_positions` dynamic obstacles (corridor-filtered), which steers around a stuck vehicle headless (2.0 m closest centre distance in the core test). `stuck_recovery_controller` (launched in `reference.launch.xml`) reverses/boosts out after contact. Limitations: in this launch stack the trajectory topic comes from `simple_trajectory_generator`'s fixed raceline, so stop/overtake/reverse-course behaviour fully depends on the evaluator stack publishing a scenario-aware `planning/scenario_planning/trajectory` (or V2X positions for the stuck vehicle); with only the fixed raceline, avoidance relies on map+V2X corridor MPC and stuck recovery. `reverse course` with no topic falls back to the forward-direction csv loop.
 
 Dom practice tuning: `v_max 30 km/h`, `ay_max 11.5`, `a_max 1.2`, `steer_rate_max 0.50`, `wp_id_offset 0` (Aug 43 s-era profile), with ref_vel sections of 30 km/h on straights and 28 km/h at wp 155/265/320. Gate mode keeps the Oct 10 conservative profile (`v_max 20`, `ay_max 6.5`).
 

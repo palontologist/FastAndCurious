@@ -4,9 +4,10 @@
   <arg name="use_sim_time"/>
   <arg name="sensor_model"/>
   <arg name="launch_vehicle_interface"/>
-  <!-- Solo Dom practice by default; pass practice_mode:=false for the
-       gate/topic-follow configuration (config.yaml). -->
-  <arg name="practice_mode" default="true"/>
+  <!-- Gate mode by default (6 SafetyGate challenges: topic-follow +
+       obstacle avoidance). Pass practice_mode:=true for Dom-fast solo
+       practice on the closed csv loop (practice_config.yaml). -->
+  <arg name="practice_mode" default="false"/>
 
   <log message="The arguments for aichallenge_submit_launch."/>
   <log message=" - simulation: $(var simulation)"/>

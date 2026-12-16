@@ -23,11 +23,11 @@
   <!-- Control method -->
   <arg name="control_method" default="mpc"
       description="Select control: mpc, pure_pursuit, tiny_lidar_net, pilot_net, joycon, rl_train"/>
-  <!-- Solo practice: Dom fast profile on the closed csv loop (citycircuit).
-       Default true = solo Dom practice (practice_config.yaml). Pass
-       practice_mode:=false for gate behaviour (config.yaml, topic-follow). -->
-  <arg name="practice_mode" default="true"
-      description="mpc only: true = Dom fast csv-loop solo practice; false = gate/topic-follow"/>
+  <!-- Course = 6 SafetyGate challenges by default: gate/topic-follow
+       (config.yaml + obstacle avoidance). Pass practice_mode:=true for
+       Dom-fast solo practice on the closed csv loop (citycircuit). -->
+  <arg name="practice_mode" default="false"
+      description="mpc only: false = gate/topic-follow + obstacle avoidance (6 challenges); true = Dom fast csv-loop solo practice"/>
 
   <!-- Global parameters -->
   <group scoped="false">

@@ -5,11 +5,13 @@ Pure YAML checks (no rclpy): guards the Oct 16 regression where one shared
 the practice profile to the fast Aug tuning.
 """
 
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+LAUNCH_DIR = Path(__file__).resolve().parent.parent.parent / "aichallenge_submit_launch" / "launch"
 
 
 def _load(name):
@@ -37,6 +39,22 @@ def test_practice_config_is_dom_fast_and_never_waits_for_topic():
     assert mpc["a_max"] == 1.2
     assert mpc["steer_rate_max"] == 0.50
     assert mpc["wp_id_offset"] == 0
+
+
+def _arg_default(path, name):
+    for el in ET.parse(path).getroot().iter("arg"):
+        if el.get("name") == name:
+            return el.get("default")
+    return None
+
+
+def test_launch_defaults_cover_gate_challenges():
+    # Course default = 6 SafetyGate challenges (gate/topic-follow mode),
+    # Dom practice is opt-in via practice_mode:=true.
+    for rel in ("aichallenge_submit.launch.xml", "reference.launch.xml", "control/mpc.launch.xml"):
+        assert _arg_default(LAUNCH_DIR / rel, "practice_mode") == "false", rel
+    # Obstacle avoidance defaults on (mpc.launch.xml gate path).
+    assert _arg_default(LAUNCH_DIR / "control/mpc.launch.xml", "use_obstacle_avoidance") == "true"
 
 
 def test_ref_vel_dom_alignment_and_caps():

@@ -54,7 +54,8 @@ def launch_setup(context, *args, **kwargs):
         ],
         parameters=[
             {"use_boost_acceleration": use_boost_acceleration},
-            {"use_obstacle_avoidance": use_obstacle_avoidance},
+            # Obstacle avoidance on for gate mode; Dom practice forces it off.
+            {"use_obstacle_avoidance": False if practice_mode else use_obstacle_avoidance},
             {"use_stats": use_stats},
             {"trajectory_wait_timeout": trajectory_wait_timeout},
         ],
@@ -110,8 +111,8 @@ def generate_launch_description():
         ),
         (
             "use_obstacle_avoidance",
-            "false",
-            "Use the functionality of obstacle avoidance",
+            "true",
+            "Use obstacle avoidance (gate mode default; forced off in practice_mode)",
         ),
         (
             "use_stats",
