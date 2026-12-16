@@ -47,7 +47,9 @@ mpc:
   # Q: [e_y, e_psi, t]
   # R: [v, delta]
   # QN: [e_y, e_psi, t]
-  R: [100000.0, 0.0]
+  # R[1] (curvature deviation weight): upstream organizers' current tuning
+  # uses 1e8; R[1]=0 caused snaking in AWSIM (their config.yaml note).
+  R: [100000.0, 100000000.0]
   a_min: -1.6 # m/s^2
   a_max: 0.7 # m/s^2
   delta_max_deg: 32.0 # degrees

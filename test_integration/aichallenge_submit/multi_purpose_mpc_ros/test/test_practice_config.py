@@ -25,6 +25,9 @@ def test_gate_config_topic_fallback_is_closed_loop():
     assert ref["update_by_topic"] is True
     assert ref["circular"] is False  # open topic/planned path
     assert ref["circular_csv"] is True  # closed circuit loop fallback
+    # Upstream tuning lesson: curvature-deviation weight must not be 0
+    # (R[1]=0 caused snaking in AWSIM).
+    assert cfg["mpc"]["R"][1] >= 1e7
 
 
 def test_practice_config_is_dom_fast_and_never_waits_for_topic():
@@ -55,6 +58,9 @@ def test_launch_defaults_cover_gate_challenges():
         assert _arg_default(LAUNCH_DIR / rel, "practice_mode") == "false", rel
     # Obstacle avoidance defaults on (mpc.launch.xml gate path).
     assert _arg_default(LAUNCH_DIR / "control/mpc.launch.xml", "use_obstacle_avoidance") == "true"
+    # Citycircuit trajectory source is the upstream closed-loop raceline.
+    ref_text = (LAUNCH_DIR / "reference.launch.xml").read_text()
+    assert "raceline_awsim_30km.csv" in ref_text
 
 
 def test_ref_vel_dom_alignment_and_caps():

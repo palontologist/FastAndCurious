@@ -132,10 +132,14 @@
     <group>
       <push-ros-namespace namespace="scenario_planning"/>
 
-      <!-- Vehicle-separated racelines for stability in multi-kart races -->
+      <!-- Vehicle-separated racelines for stability in multi-kart races.
+           Citycircuit uses the upstream closed-loop raceline (as in the
+           organizers' current reference); kashiwanoha ships only the
+           from-garage variant in this package. -->
       <let name="lateral_offset_var" value="$(eval '0.0 if \'$(var vehicle_id)\' == \'1\' else (0.35 if \'$(var vehicle_id)\' == \'2\' else -0.35)')" />
+      <let name="trajectory_csv_var" value="$(eval '&quot;$(find-pkg-share simple_trajectory_generator)/data/raceline_awsim_30km.csv&quot; if &quot;$(var track)&quot; == &quot;citycircuit&quot; else &quot;$(find-pkg-share simple_trajectory_generator)/data/$(var track_subdir)raceline_awsim_30km_from_garage.csv&quot;')" />
       <node pkg="simple_trajectory_generator" exec="simple_trajectory_generator_node" name="simple_trajectory_generator" output="screen">
-            <param name="csv_path" value="$(find-pkg-share simple_trajectory_generator)/data/$(var track_subdir)raceline_awsim_30km_from_garage.csv"/>
+            <param name="csv_path" value="$(var trajectory_csv_var)"/>
             <param name="z" value="6.5"/>
             <param name="lateral_offset" value="$(var lateral_offset_var)"/>
       </node>
