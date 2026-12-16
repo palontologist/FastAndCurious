@@ -134,12 +134,20 @@ class MPCController(Node):
         self.declare_parameter("use_boost_acceleration", False)
         self.declare_parameter("use_obstacle_avoidance", False)
         self.declare_parameter("use_stats", False)
+        # How long to wait for an Autoware trajectory at startup before
+        # falling back to the csv_path loop (solo practice: set small/0 via
+        # practice config, where update_by_topic is false anyway).
+        self.declare_parameter("trajectory_wait_timeout", 30.0)
 
         # get parameters
         self.use_sim_time = self.get_parameter("use_sim_time").get_parameter_value().bool_value
         self.USE_BUG_ACC = self.get_parameter("use_boost_acceleration").get_parameter_value().bool_value
         self.USE_OBSTACLE_AVOIDANCE = self.get_parameter("use_obstacle_avoidance").get_parameter_value().bool_value
         self.use_stats = self.get_parameter("use_stats").get_parameter_value().bool_value
+        # Launch may pass this as a string substitution; accept both types.
+        _tw = self.get_parameter("trajectory_wait_timeout").get_parameter_value()
+        self._trajectory_wait_timeout = float(
+            _tw.double_value if _tw.type_ == Parameter.Type.DOUBLE else _tw.string_value)
 
         self._config_path = config_path
         self._ref_vel_config_path: Optional[str] = ref_vel_config_path
@@ -193,13 +201,30 @@ class MPCController(Node):
         return cfg
 
     def _create_reference_path_from_autoware_trajectory(self, trajectory: Trajectory) -> Optional[ReferencePath]:
-        wp_x = [0] * len(trajectory.points)
-        wp_y = [0] * len(trajectory.points)
-        for i, p in enumerate(trajectory.points):
-            wp_x[i] = p.pose.position.x
-            wp_y[i] = p.pose.position.y
+        # Validate/dedupe topic points: an empty or degenerate trajectory
+        # (planner failure, garage CSV not yet loaded) must never replace a
+        # working reference path. ReferencePath() indexes wp_x[-1], so an
+        # empty point list would raise here instead of degrading gracefully.
+        wp_x: List[float] = []
+        wp_y: List[float] = []
+        for p in trajectory.points:
+            x, y = float(p.pose.position.x), float(p.pose.position.y)
+            if not (np.isfinite(x) and np.isfinite(y)):
+                return None
+            if wp_x and np.hypot(x - wp_x[-1], y - wp_y[-1]) < 0.1:
+                continue
+            wp_x.append(x)
+            wp_y.append(y)
+        if len(wp_x) < 10:
+            self.get_logger().warn(
+                f"Ignoring trajectory with only {len(wp_x)} valid points; keeping current reference path")
+            return None
 
         cfg_ref_path = self._cfg.reference_path # type: ignore
+        # Topic trajectories are open planned paths (garage -> track, or an
+        # Autoware plan to a goal), never a closed loop: force circular=False
+        # here. The closed-loop csv fallback uses circular_csv instead (see
+        # _initialize.create_ref_path) so the two no longer share one flag.
         reference_path = ReferencePath(
             self._map,
             wp_x,
@@ -207,7 +232,7 @@ class MPCController(Node):
             cfg_ref_path.resolution,
             cfg_ref_path.smoothing_distance,
             cfg_ref_path.max_width,
-            cfg_ref_path.circular)
+            False)
 
         mpc_config = self._mpc_cfg
         speed_profile_constraints = {
@@ -218,6 +243,65 @@ class MPCController(Node):
             return None
 
         return reference_path
+
+    def _try_update_reference_path_from_topic(self) -> None:
+        """Swap in the latest topic trajectory if it is new and usable.
+
+        Fixes the Oct 16 failure: a fresh ReferencePath has
+        ``path_constraints is None`` until update_simple_path_constraints()
+        runs on it (MPC.__init__ only does this for the initial path), so
+        swapping paths bare crashed MPC._init_problem with
+        ``TypeError: 'NoneType' object is not subscriptable`` at the first
+        swap (loop 100) and the node died before producing any output.
+        Constraints are therefore computed BEFORE the swap, and any build
+        failure keeps the current (csv fallback) path instead of crashing.
+        Identical republications (simple_trajectory_generator republishes
+        the same CSV every second) are skipped by point hash so the control
+        loop does not rebuild a ~600-waypoint path every 100 loops.
+        """
+        if self._trajectory is None:
+            return
+        points_hash = hash(tuple(
+            (round(float(p.pose.position.x), 3), round(float(p.pose.position.y), 3))
+            for p in self._trajectory.points))
+        if points_hash == self._topic_path_hash:
+            return
+        # Throttle rebuilds: a replanning publisher changes points every
+        # publish, and building a path costs ~1 s. At most one build
+        # attempt per 200 loops (5 s at 40 Hz); startup builds immediately.
+        loop_now = getattr(self, "_loop", 0)
+        if loop_now - self._last_topic_build_loop < 200:
+            return
+        self._last_topic_build_loop = loop_now
+        try:
+            new_path = self._create_reference_path_from_autoware_trajectory(self._trajectory)
+        except Exception as e:  # degenerate/partial plans must not kill control
+            self.get_logger().warn(
+                f"Failed to build reference path from trajectory ({e!r}); keeping current path",
+                throttle_duration_sec=5.0)
+            return
+        if new_path is None or new_path.n_waypoints < 50:
+            return
+        # Reject plans that do not cover the car (wrong-segment teleport
+        # would also corrupt wp_id and the ref_vel section lookup).
+        pose = self._car.temporal_state
+        wps_xy = np.array([(wp.x, wp.y) for wp in new_path.waypoints])
+        dist_to_path = float(np.min(np.hypot(wps_xy[:, 0] - pose.x, wps_xy[:, 1] - pose.y)))
+        if dist_to_path > 15.0:
+            self.get_logger().warn(
+                f"Ignoring trajectory {dist_to_path:.1f} m from car; keeping current path",
+                throttle_duration_sec=5.0)
+            return
+        if not self.USE_OBSTACLE_AVOIDANCE:
+            new_path.update_simple_path_constraints(self._mpc.N, self._car.safety_margin)
+        self._reference_path = new_path
+        self._car.reference_path = new_path
+        self._car.update_reference_path(new_path)
+        self._using_topic_path = True
+        self._topic_path_hash = points_hash
+        self.get_logger().info(
+            f"Following topic trajectory: {new_path.n_waypoints} waypoints, "
+            f"{new_path.length:.1f} m")
 
     def _setup_parameters_callback(self) -> None:
         def declatre_parameters():
@@ -324,6 +408,13 @@ class MPCController(Node):
 
         def create_ref_path(map: Map) -> ReferencePath:
             cfg_ref_path = self._cfg.reference_path # type: ignore
+            # The csv fallback is a closed circuit loop, the topic path is
+            # open. They must not share the `circular` flag: Oct 16 set
+            # circular=false for topic mode, which also made the csv loop
+            # non-circular -> v_ref=0 at the seam and a horizon/constraints
+            # shape crash (MPC.py) every lap. circular_csv defaults to
+            # circular for configs that predate the split.
+            csv_circular = getattr(cfg_ref_path, "circular_csv", cfg_ref_path.circular)
 
             is_ref_path_given = cfg_ref_path.csv_path != "" # type: ignore
             if is_ref_path_given:
@@ -336,7 +427,7 @@ class MPCController(Node):
                     cfg_ref_path.resolution,
                     cfg_ref_path.smoothing_distance,
                     cfg_ref_path.max_width,
-                    cfg_ref_path.circular)
+                    csv_circular)
 
             else:
                 print("Using waypoints to create reference path")
@@ -349,7 +440,7 @@ class MPCController(Node):
                     cfg_ref_path.resolution,
                     cfg_ref_path.smoothing_distance,
                     cfg_ref_path.max_width,
-                    cfg_ref_path.circular)
+                    csv_circular)
 
 
         def create_obstacles() -> List[Obstacle]:
@@ -443,6 +534,11 @@ class MPCController(Node):
 
         self._trajectory: Optional[Trajectory] = None
         self._path_constraints = None
+        # Topic-path state: ref_vel sections are indexed by csv-loop wp_id,
+        # so they must not be applied while following a topic path.
+        self._using_topic_path = False
+        self._topic_path_hash: Optional[int] = None
+        self._last_topic_build_loop = -10 ** 9
 
         # Obstacles
         if self.USE_OBSTACLE_AVOIDANCE:
@@ -804,12 +900,10 @@ class MPCController(Node):
         self._control_rate.sleep()
 
         if self._loop % 100 == 0:
-            # update reference path
-            if self._cfg.reference_path.update_by_topic and self._trajectory is not None: # type: ignore
-                new_referece_path = self._create_reference_path_from_autoware_trajectory(self._trajectory)
-                if new_referece_path is not None:
-                    self._car.reference_path = new_referece_path
-                    self._car.update_reference_path(self._car.reference_path)
+            # update reference path from topic (validated, constraints
+            # precomputed, unchanged plans skipped; failures keep csv path)
+            if self._cfg.reference_path.update_by_topic: # type: ignore
+                self._try_update_reference_path_from_topic()
 
             def plot_reference_path(car):
                 import matplotlib.pyplot as plt
@@ -868,7 +962,10 @@ class MPCController(Node):
             u, max_delta = self._mpc.get_control()
             # self.get_logger().info(f"u: {u}")
 
-        if self._ref_vel_configulator is not None:
+        # ref_vel sections are tuned by csv-loop wp_id; on a topic path wp_id
+        # indexes different geometry, so use the topic path's own speed
+        # profile (computed in _create_reference_path_from_autoware_trajectory).
+        if self._ref_vel_configulator is not None and not self._using_topic_path:
             ref_vel_mps = self._ref_vel_configulator.get_ref_vel(self._mpc.model.wp_id)
             ref_vel_kmph = min(
                 kmh_to_m_per_sec(ref_vel_mps),
@@ -941,13 +1038,18 @@ class MPCController(Node):
     def run(self) -> None:
         self._wait_until_clock_received()
         self._wait_until_odom_received()
-        self._wait_until_trajectory_received()
+        self._wait_until_trajectory_received(self._trajectory_wait_timeout)
         self._wait_until_path_constraints_received()
 
         # initialize car states
         pose = odom_to_pose_2d(self._odom) # type: ignore
         self._car.update_states(pose.x, pose.y, pose.theta)
         self._car.update_reference_path(self._car.reference_path)
+
+        # Start on the topic trajectory right away when one was received,
+        # instead of driving the csv path for 100 loops and teleporting.
+        if self._cfg.reference_path.update_by_topic: # type: ignore
+            self._try_update_reference_path_from_topic()
 
         if self._ref_vel_configulator is None:
             self._publish_ref_path_marker(self._car.reference_path)

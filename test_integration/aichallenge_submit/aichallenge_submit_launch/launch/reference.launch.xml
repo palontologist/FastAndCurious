@@ -23,6 +23,11 @@
   <!-- Control method -->
   <arg name="control_method" default="mpc"
       description="Select control: mpc, pure_pursuit, tiny_lidar_net, pilot_net, joycon, rl_train"/>
+  <!-- Solo practice: Dom fast profile on the closed csv loop (citycircuit).
+       Default true = solo Dom practice (practice_config.yaml). Pass
+       practice_mode:=false for gate behaviour (config.yaml, topic-follow). -->
+  <arg name="practice_mode" default="true"
+      description="mpc only: true = Dom fast csv-loop solo practice; false = gate/topic-follow"/>
 
   <!-- Global parameters -->
   <group scoped="false">
@@ -151,6 +156,7 @@
       <arg name="use_sim_time" value="$(var use_sim_time)"/>
       <arg name="track" value="$(var track)"/>
       <arg name="vehicle_id" value="$(var vehicle_id)"/>
+      <arg name="practice_mode" value="$(var practice_mode)"/>
     </include>
   </group>
 

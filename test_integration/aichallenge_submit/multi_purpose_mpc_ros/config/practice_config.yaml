@@ -1,0 +1,62 @@
+common:
+  save_config: false
+
+sim_logger:
+  animation_enabled: false
+
+map:
+  # path from pkg share dir
+  yaml_path: "env/final_ver3/occupancy_grid_map.yaml"
+
+waypoints:
+  # path from pkg share dir
+  csv_path: ""
+
+obstacles:
+  # path from pkg share dir
+  csv_path: ""
+  radius: 1.25
+
+reference_path:
+  # SOLO PRACTICE (Dom): no topic waiting, no 30 s startup stall, closed
+  # csv loop forever. updates_by_topic stays false so _wait_until_
+  # trajectory_received is skipped entirely and never blocks the run.
+  update_by_topic: false
+  csv_path: "env/final_ver3/traj_mincurv.csv"
+  resolution: 0.6
+  smoothing_distance: 2
+  max_width: 6.0
+  circular: false      # topic path (unused in practice mode)
+  circular_csv: true   # csv fallback = closed circuit loop (seam-safe)
+
+bicycle_model:
+  length: 1.087
+  width: 2.30          # +safety margin
+
+mpc:
+  N: 20
+  R: [100000.0, 0.0]
+  a_min: -1.6 # m/s^2
+  a_max: 1.2 # m/s^2
+  delta_max_deg: 32.0 # degrees
+  steer_rate_max: 0.50 # rad/s
+  control_rate: 40.0 # Hz
+  steering_tire_angle_gain_var: 1.639
+  accel_low_pass_gain: 1.0
+  steer_low_pass_gain: 1.0
+  wp_id_offset: 0
+  use_max_kappa_pred: true
+
+  ## --------- DOM FAST PROFILE (solo practice) ----------- ##
+  ## Restores the Aug 43 s-era tuning (a792008) that the Oct 10 gate-safe
+  ## revert removed. Gate runs still use config.yaml (v_max 20, ay 6.5).
+  ## Effective cap per section comes from ref_vel_dom.yaml (min(section,
+  ## v_max)); straights 30 km/h, curve sections 28 km/h.
+  v_max: 30.0    # km/h
+  ay_max: 11.5   # m/s^2
+  Q: [1000000.0, 100000000.0, 900000.0]
+  QN: [1000000.0, 1000000.0, 10000.0]
+v2x_obstacle_avoidance:
+  vehicle_radius: 0.5
+  v_max_safety: 30.0
+  position_jump_threshold: 5.0

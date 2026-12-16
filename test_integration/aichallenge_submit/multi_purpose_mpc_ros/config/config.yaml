@@ -20,14 +20,18 @@ obstacles:
   radius: 1.25
 
 reference_path:
-  update_by_topic: true # When true, 'circle' must be false
+  update_by_topic: true # Follow planning/scenario_planning/trajectory when available
   # path from pkg share dir
   # csv_path: ""
   csv_path: "env/final_ver3/traj_mincurv.csv"
   resolution: 0.6
   smoothing_distance: 2
   max_width: 6.0
+  # circular: topic (open planned) path. circular_csv: closed-loop csv
+  # fallback. Oct 16 shared this one flag, which broke the csv loop at the
+  # seam (v_ref=0 + horizon crash). Solo Dom practice: practice_config.yaml.
   circular: false
+  circular_csv: true
   use_path_constraints_topic: false
   use_border_cells_topic: false
   # use_path_constraints_topic: true

@@ -4,8 +4,13 @@
   <arg name="use_obstacle_avoidance" default="false"/>
   <arg name="track" default="citycircuit"/>
   <arg name="vehicle_id" default="1"/>
-  <let name="config_path_var" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/config_kashiwanoha.yaml&quot; if &quot;$(var track)&quot; == &quot;kashiwanoha&quot; else &quot;$(find-pkg-share multi_purpose_mpc_ros)/config/config.yaml&quot;')" />
-  <let name="ref_vel_path_var" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kashiwanoha.yaml&quot; if &quot;$(var track)&quot; == &quot;kashiwanoha&quot; else (&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel.yaml&quot; if &quot;$(var vehicle_id)&quot; == &quot;1&quot; else (&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kart2_safe.yaml&quot; if &quot;$(var vehicle_id)&quot; == &quot;2&quot; else &quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kart3_safe.yaml&quot;))')" />
+  <!-- practice_mode=true (citycircuit only): Dom fast solo profile on the
+       closed csv loop (default). practice_mode:=false = gate/topic-follow. -->
+  <arg name="practice_mode" default="true"/>
+  <let name="config_path_base" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/config_kashiwanoha.yaml&quot; if &quot;$(var track)&quot; == &quot;kashiwanoha&quot; else &quot;$(find-pkg-share multi_purpose_mpc_ros)/config/config.yaml&quot;')" />
+  <let name="ref_vel_path_base" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kashiwanoha.yaml&quot; if &quot;$(var track)&quot; == &quot;kashiwanoha&quot; else (&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel.yaml&quot; if &quot;$(var vehicle_id)&quot; == &quot;1&quot; else (&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kart2_safe.yaml&quot; if &quot;$(var vehicle_id)&quot; == &quot;2&quot; else &quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kart3_safe.yaml&quot;))')" />
+  <let name="config_path_var" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/practice_config.yaml&quot; if (&quot;$(var practice_mode)&quot; == &quot;true&quot; and &quot;$(var track)&quot; == &quot;citycircuit&quot;) else &quot;$(var config_path_base)&quot;')" />
+  <let name="ref_vel_path_var" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_dom.yaml&quot; if (&quot;$(var practice_mode)&quot; == &quot;true&quot; and &quot;$(var track)&quot; == &quot;citycircuit&quot;) else &quot;$(var ref_vel_path_base)&quot;')" />
 
   <node pkg="multi_purpose_mpc_ros" exec="run_mpc_controller.bash"
         name="mpc_controller" output="screen"
@@ -15,6 +20,10 @@
     <param name="use_boost_acceleration" value="false"/>
     <param name="use_obstacle_avoidance" value="$(var use_obstacle_avoidance)"/>
     <param name="use_stats" value="false"/>
+    <!-- Gate/topic mode: do not burn 30 s waiting for a trajectory that may
+         never come; fall back to the (circular_csv) loop after 10 s.
+         Practice mode sets update_by_topic=false, so this is inert there. -->
+    <param name="trajectory_wait_timeout" value="10.0"/>
     <remap from="/control/command/control_cmd" to="/control/command/nominal_control_cmd"/>
   </node>
 </launch>

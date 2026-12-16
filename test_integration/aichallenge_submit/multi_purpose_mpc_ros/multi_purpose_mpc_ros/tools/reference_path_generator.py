@@ -45,6 +45,10 @@ class ReferencePathGenerator():
 
         def create_ref_path(map: Map) -> ReferencePath:
             cfg_ref_path = cfg.reference_path
+            # Must match MPCController's csv path exactly (ref_vel sections
+            # are wp_id-indexed into it): use circular_csv like the
+            # controller, not the topic-path `circular` flag.
+            csv_circular = getattr(cfg_ref_path, "circular_csv", cfg_ref_path.circular)
 
             is_ref_path_given = cfg_ref_path.csv_path != ""
             if is_ref_path_given:
@@ -57,7 +61,7 @@ class ReferencePathGenerator():
                     cfg_ref_path.resolution,
                     cfg_ref_path.smoothing_distance,
                     cfg_ref_path.max_width,
-                    cfg_ref_path.circular)
+                    csv_circular)
             else:
                 print("Using waypoints to create reference path")
                 wp_x, wp_y = load_waypoints(cls.__in_pkg_share(cfg.waypoints.csv_path))
@@ -68,7 +72,7 @@ class ReferencePathGenerator():
                     cfg_ref_path.resolution,
                     cfg_ref_path.smoothing_distance,
                     cfg_ref_path.max_width,
-                    cfg_ref_path.circular)
+                    csv_circular)
 
         map = create_map()
         return create_ref_path(map)

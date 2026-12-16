@@ -1,0 +1,42 @@
+# Dom solo-practice ref_vel sections. wp_id values are identical to
+# ref_vel.yaml (indexed into the circular_csv reference path); values are
+# raised to the fast profile (sim_to_real/mpc_fast_config.yaml): launch
+# ramp at s0/s1, 30 km/h straights, 28 km/h in the curve sections
+# (wp 155 / 265 / 320), matching ay_max = 11.5 in practice_config.yaml.
+ref_vel_configulator:
+  s0:
+    ref_vel: 20.0
+    wp_id: 1
+  s1:
+    ref_vel: 26.0
+    wp_id: 8
+  s2:
+    ref_vel: 30.0
+    wp_id: 15
+  s3:
+    ref_vel: 30.0
+    wp_id: 30
+  s4:
+    ref_vel: 30.0
+    wp_id: 55
+  s5:
+    ref_vel: 30.0
+    wp_id: 100
+  s6:
+    ref_vel: 28.0
+    wp_id: 155
+  s7:
+    ref_vel: 30.0
+    wp_id: 190
+  s8:
+    ref_vel: 28.0
+    wp_id: 265
+  s9:
+    ref_vel: 30.0
+    wp_id: 290
+  s10:
+    ref_vel: 28.0
+    wp_id: 320
+  s11:
+    ref_vel: 30.0
+    wp_id: 335

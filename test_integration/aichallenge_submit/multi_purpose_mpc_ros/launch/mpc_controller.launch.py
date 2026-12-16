@@ -17,17 +17,23 @@ def launch_setup(context, *args, **kwargs):
     use_obstacle_avoidance = LaunchConfiguration("use_obstacle_avoidance")
     use_boost_acceleration = LaunchConfiguration("use_boost_acceleration")
     use_stats = LaunchConfiguration("use_stats")
+    trajectory_wait_timeout = LaunchConfiguration("trajectory_wait_timeout")
+
+    # practice_mode=true: Dom fast solo profile (closed csv loop, no topic
+    # wait). Default false preserves the topic-follow gate configuration.
+    practice_mode = LaunchConfiguration("practice_mode").perform(context).lower() in (
+        "true", "1", "yes")
 
     config_path = (
         Path(get_package_share_directory("multi_purpose_mpc_ros"))
         / "config"
-        / "config.yaml"
+        / ("practice_config.yaml" if practice_mode else "config.yaml")
     )
 
     ref_vel_path = (
         Path(get_package_share_directory("multi_purpose_mpc_ros"))
         / "config"
-        / "ref_vel.yaml"
+        / ("ref_vel_dom.yaml" if practice_mode else "ref_vel.yaml")
     )
 
     mpc_controller = Node(
@@ -50,6 +56,7 @@ def launch_setup(context, *args, **kwargs):
             {"use_boost_acceleration": use_boost_acceleration},
             {"use_obstacle_avoidance": use_obstacle_avoidance},
             {"use_stats": use_stats},
+            {"trajectory_wait_timeout": trajectory_wait_timeout},
         ],
     )
 
@@ -110,6 +117,16 @@ def generate_launch_description():
             "use_stats",
             "false",
             "Use the execution statistics",
+        ),
+        (
+            "practice_mode",
+            "false",
+            "Solo practice: Dom fast profile on closed csv loop (practice_config.yaml + ref_vel_dom.yaml)",
+        ),
+        (
+            "trajectory_wait_timeout",
+            "30.0",
+            "Seconds to wait for a topic trajectory at startup before csv fallback (topic mode only)",
         ),
     ]
 

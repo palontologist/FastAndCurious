@@ -149,9 +149,14 @@ class MPC:
                 [self.model.temporal_state.x, self.model.temporal_state.y, self.model.temporal_state.psi],
                 N, self.model.length, self.model.width, safety_margin)
         else:
+            # NOTE: path_constraints rows are built for the full init horizon
+            # N0. Near the end of an open (non-circular) path get_control()
+            # shrinks N, so slice the row to the active horizon or the
+            # assignment into xmin_dyn/xmax_dyn below raises ValueError
+            # (could not broadcast (20,) into (19,)) and kills the node.
             ref_wp_id = (self.model.wp_id + 1) % len(self.model.reference_path.path_constraints[0])
-            ub = self.model.reference_path.path_constraints[0][ref_wp_id]
-            lb = self.model.reference_path.path_constraints[1][ref_wp_id]
+            ub = self.model.reference_path.path_constraints[0][ref_wp_id][:N]
+            lb = self.model.reference_path.path_constraints[1][ref_wp_id][:N]
             self.model.reference_path.border_cells.current_wp_id = ref_wp_id
 
             # Update safety margin if provided as argument and different from current value
@@ -245,7 +250,21 @@ class MPC:
             reference_state=self.model.temporal_state,
             reference_waypoint=self.model.current_waypoint)
 
-        self._init_problem(N, self.model.safety_margin)
+        # _init_problem must not propagate (e.g. swapped-in path without
+        # constraints): a crashed node produces no control at all, while
+        # the fallback below reuses the last control chunk.
+        try:
+            self._init_problem(N, self.model.safety_margin)
+        except (TypeError, ValueError):
+            self.infeasibility_counter += 1
+            id = nu * (self.infeasibility_counter + 1)
+            if id + 2 < len(self.current_control):
+                u = np.array(self.current_control[id:id+2])
+                max_delta = np.abs(u[1])
+            else:
+                u = np.array([0.0, 0.0])
+                max_delta = 0.0
+            return u, max_delta
 
         try:
             dec = self.optimizer.solve()
@@ -292,7 +311,7 @@ class MPC:
             self.infeasibility_counter = 0
             self.last_solved_wp_id = self.model.wp_id
 
-        except TypeError or ValueError:
+        except (TypeError, ValueError):  # was `except TypeError or ValueError` (= TypeError only)
             id = nu * (self.infeasibility_counter + 1)
             if id + 2 < len(self.current_control):
                 u = np.array(self.current_control[id:id+2])
