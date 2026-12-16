@@ -39,6 +39,24 @@ class Obstacle:
         ax.add_patch(circle)
 
 
+def obstacles_from_flat_array(data):
+    """
+    Parse the simulator's ``/aichallenge/objects`` payload
+    (``std_msgs/Float64MultiArray`` laid out as [x, y, z, radius] * N,
+    see the official interface specification) into Obstacle objects.
+    Non-finite or non-positive-radius entries are dropped, as is a
+    trailing partial quad.
+    """
+    obstacles = []
+    for i in range(0, len(data) - 3, 4):
+        x = float(data[i])
+        y = float(data[i + 1])
+        radius = float(data[i + 3])
+        if np.isfinite(x) and np.isfinite(y) and np.isfinite(radius) and radius > 0:
+            obstacles.append(Obstacle(cx=x, cy=y, radius=radius))
+    return obstacles
+
+
 #######
 # Map #
 #######

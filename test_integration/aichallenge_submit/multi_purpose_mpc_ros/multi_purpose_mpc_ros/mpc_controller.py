@@ -19,7 +19,7 @@ from rclpy.parameter import Parameter
 from visualization_msgs.msg import Marker, MarkerArray
 from rclpy.qos import QoSProfile, QoSDurabilityPolicy, QoSReliabilityPolicy, QoSHistoryPolicy
 
-from std_msgs.msg import Empty, Bool, Float32MultiArray, Int32
+from std_msgs.msg import Empty, Bool, Float32MultiArray, Float64MultiArray, Int32
 from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Quaternion, Pose2D, Point, Vector3
 from std_msgs.msg import ColorRGBA
@@ -37,7 +37,7 @@ from multi_purpose_mpc_ros.v2x_vehicle_tracker import (
 )
 
 # Multi_Purpose_MPC
-from multi_purpose_mpc_ros.core.map import Map, Obstacle
+from multi_purpose_mpc_ros.core.map import Map, Obstacle, obstacles_from_flat_array
 from multi_purpose_mpc_ros.core.reference_path import ReferencePath
 from multi_purpose_mpc_ros.core.spatial_bicycle_models import BicycleModel
 from multi_purpose_mpc_ros.core.MPC import MPC
@@ -555,6 +555,9 @@ class MPCController(Node):
         if self.USE_OBSTACLE_AVOIDANCE:
             self._static_obstacles: List[Obstacle] = create_obstacles()
             self._dynamic_obstacles: List[Obstacle] = []
+            # Simulator objects from /aichallenge/objects (gate scenarios);
+            # merged with V2X dynamic obstacles in the control loop.
+            self._object_obstacles: List[Obstacle] = []
             self._obstacles_updated = bool(self._static_obstacles)
             v2x_cfg = self._cfg.v2x_obstacle_avoidance  # type: ignore
             self._v2x_tracker = V2XVehicleTracker(
@@ -674,6 +677,21 @@ class MPCController(Node):
                 self._v2x_callback,
                 1)
 
+            # Simulator-published gate obstacles: /aichallenge/objects
+            # Float64MultiArray [x, y, z, radius] * N (official interface
+            # spec). BEST_EFFORT subscription is QoS-compatible with
+            # either publisher reliability.
+            objects_qos = QoSProfile(
+                reliability=QoSReliabilityPolicy.BEST_EFFORT,
+                history=QoSHistoryPolicy.KEEP_LAST,
+                depth=10,
+            )
+            self._objects_sub = self.create_subscription(
+                Float64MultiArray,
+                "/aichallenge/objects",
+                self._objects_callback,
+                objects_qos)
+
     def _create_ackerman_control_command(self, stamp, u, acc, bug_acc_enabled):
         v_cmd = u[0]
         steer_cmd = u[1]
@@ -723,6 +741,15 @@ class MPCController(Node):
         except Exception as e:  # malformed/unexpected V2X payload: ignore sample
             self.get_logger().warn(
                 f"Ignoring malformed V2X message ({e!r})", throttle_duration_sec=5.0)
+
+    def _objects_callback(self, msg: Float64MultiArray) -> None:
+        try:
+            self._object_obstacles = obstacles_from_flat_array(msg.data)
+            self._obstacles_updated = True
+        except Exception as e:  # malformed payload must not kill control
+            self.get_logger().warn(
+                f"Ignoring malformed /aichallenge/objects message ({e!r})",
+                throttle_duration_sec=5.0)
 
     def _filter_obstacles_to_corridor(self, obstacles: List[Obstacle]) -> List[Obstacle]:
         if not obstacles or self._waypoint_xy.size == 0:
@@ -943,7 +970,8 @@ class MPCController(Node):
             self._obstacles_updated = False
             try:
                 self._map.reset_map()
-                filtered_dynamic = self._filter_obstacles_to_corridor(self._dynamic_obstacles)
+                filtered_dynamic = self._filter_obstacles_to_corridor(
+                    self._dynamic_obstacles + self._object_obstacles)
                 self._map.add_obstacles(self._static_obstacles + filtered_dynamic)
                 self._reference_path.reset_dynamic_constraints()
             except Exception as e:  # a bad V2X sample must not kill control
