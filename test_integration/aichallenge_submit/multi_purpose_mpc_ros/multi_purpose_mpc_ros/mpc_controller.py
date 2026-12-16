@@ -37,7 +37,14 @@ from multi_purpose_mpc_ros.v2x_vehicle_tracker import (
 )
 
 # Multi_Purpose_MPC
-from multi_purpose_mpc_ros.core.map import Map, Obstacle, obstacles_from_flat_array, find_blocking_obstacle
+from multi_purpose_mpc_ros.core.map import (
+    Map,
+    Obstacle,
+    obstacles_from_flat_array,
+    find_blocking_obstacle,
+    find_obstacle_ahead,
+    zone_entry_distance,
+)
 from multi_purpose_mpc_ros.core.reference_path import ReferencePath
 from multi_purpose_mpc_ros.core.spatial_bicycle_models import BicycleModel
 from multi_purpose_mpc_ros.core.MPC import MPC
@@ -626,6 +633,10 @@ class MPCController(Node):
         self._csv_reference_path = self._reference_path
         self._using_reversed_csv = False
         self._filtered_obstacles: List[Obstacle] = []
+        # Simulator judging zone from /aichallenge/pitstop/area:
+        # (cx, cy, yaw, size_x, size_y) in map frame, or None.
+        self._pitstop_area = None
+        self._stop_latched = False
 
         # Obstacles
         if self.USE_OBSTACLE_AVOIDANCE:
@@ -768,6 +779,22 @@ class MPCController(Node):
                 self._objects_callback,
                 objects_qos)
 
+            # Judging zone (red stop area / green pass area) published as
+            # /aichallenge/pitstop/area [x,y,z, quat(x,y,z,w), size_x,
+            # size_y]. Latched reliable QoS, as in the organizers'
+            # example marker node, so a late subscriber still gets it.
+            pitstop_qos = QoSProfile(
+                reliability=QoSReliabilityPolicy.RELIABLE,
+                durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
+                history=QoSHistoryPolicy.KEEP_LAST,
+                depth=1,
+            )
+            self._pitstop_area_sub = self.create_subscription(
+                Float64MultiArray,
+                "/aichallenge/pitstop/area",
+                self._pitstop_area_callback,
+                pitstop_qos)
+
     def _create_ackerman_control_command(self, stamp, u, acc, bug_acc_enabled):
         v_cmd = u[0]
         steer_cmd = u[1]
@@ -817,6 +844,27 @@ class MPCController(Node):
         except Exception as e:  # malformed/unexpected V2X payload: ignore sample
             self.get_logger().warn(
                 f"Ignoring malformed V2X message ({e!r})", throttle_duration_sec=5.0)
+
+    def _pitstop_area_callback(self, msg: Float64MultiArray) -> None:
+        try:
+            d = msg.data
+            if len(d) < 9:
+                return
+            x, y = float(d[0]), float(d[1])
+            qx, qy, qz, qw = float(d[3]), float(d[4]), float(d[5]), float(d[6])
+            yaw = float(np.arctan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz)))
+            area = (x, y, yaw, float(d[7]), float(d[8]))
+            if not all(np.isfinite(v) for v in area):
+                return
+            if area != self._pitstop_area:
+                self._pitstop_area = area
+                self.get_logger().info(
+                    f"Judging zone (pitstop/area): center=({x:.1f}, {y:.1f}) "
+                    f"yaw={np.rad2deg(yaw):.1f}deg size=({d[7]:.1f} x {d[8]:.1f}) m")
+        except Exception as e:
+            self.get_logger().warn(
+                f"Ignoring malformed /aichallenge/pitstop/area message ({e!r})",
+                throttle_duration_sec=5.0)
 
     def _objects_callback(self, msg: Float64MultiArray) -> None:
         try:
@@ -1049,7 +1097,25 @@ class MPCController(Node):
                 filtered_dynamic = self._filter_obstacles_to_corridor(
                     self._dynamic_obstacles + self._object_obstacles)
                 self._filtered_obstacles = filtered_dynamic
-                self._map.add_obstacles(self._static_obstacles + filtered_dynamic)
+                map_obstacles = filtered_dynamic
+                # Zone-stop arming: when a judging zone lies ahead of a
+                # blocking obstacle, withhold obstacles beyond the zone's
+                # far edge from the MPC map - otherwise corridor avoidance
+                # steers the car sideways out of the zone before the stop
+                # trigger fires. Stop detection still uses the full list.
+                if self._pitstop_area is not None:
+                    zone = zone_entry_distance(
+                        self._car.reference_path, self._car.wp_id, self._pitstop_area)
+                    if zone is not None:
+                        far_edge_m = zone[0] + zone[1]
+                        kept = []
+                        for ob in filtered_dynamic:
+                            ahead = find_obstacle_ahead(
+                                self._car.reference_path, self._car.wp_id, [ob])
+                            if ahead is None or ahead[0] <= far_edge_m + ob.radius:
+                                kept.append(ob)
+                        map_obstacles = kept
+                self._map.add_obstacles(self._static_obstacles + map_obstacles)
                 self._reference_path.reset_dynamic_constraints()
             except Exception as e:  # a bad V2X sample must not kill control
                 self.get_logger().warn(
@@ -1124,14 +1190,45 @@ class MPCController(Node):
                 self._car.reference_path, self._car.wp_id,
                 self._filtered_obstacles,
                 vehicle_width=float(self._cfg.bicycle_model.width))  # type: ignore
-            if blocking is not None:
+            # Judging-zone handling: a stop zone (red) counts only when a
+            # blocking obstacle sits at/beyond it - then stop INSIDE the
+            # zone. A pass zone (green) with no blocking obstacle, or an
+            # overtakeable obstacle, is driven through normally.
+            zone_stop = False
+            zone_armed = False
+            if self._pitstop_area is not None:
+                zone = zone_entry_distance(
+                    self._car.reference_path, self._car.wp_id, self._pitstop_area)
+                if zone is not None:
+                    d_zone, extent_m = zone
+                    # Obstacle at/beyond the zone within 40 m lookahead
+                    # (the 15 m blocking check alone fires too late when
+                    # the obstacle sits well beyond the zone).
+                    ahead_obs = find_obstacle_ahead(
+                        self._car.reference_path, self._car.wp_id,
+                        self._filtered_obstacles, lookahead_m=40.0)
+                    if ahead_obs is not None and d_zone - 2.0 <= ahead_obs[0] <= d_zone + extent_m + 20.0:
+                        zone_armed = True
+                        target_m = d_zone + min(1.5, 0.3 * extent_m)
+                        if target_m <= abs(v) ** 2 / (2.0 * abs(self._mpc_cfg.a_min)) + 0.5:
+                            zone_stop = True
+            if zone_stop or (self._stop_latched and (blocking is not None or zone_armed)):
+                u[0] = 0.0
+                self._stop_latched = True
+                self.get_logger().warn(
+                    "Stopping in judging zone before blocking obstacle",
+                    throttle_duration_sec=5.0)
+            elif blocking is not None:
                 d_block, r_block = blocking
                 brake_dist = abs(v) ** 2 / (2.0 * abs(self._mpc_cfg.a_min)) + r_block + 2.0
                 if d_block <= brake_dist + 3.0:
                     u[0] = 0.0
+                    self._stop_latched = True
                     self.get_logger().warn(
                         f"Blocking obstacle {d_block:.1f} m ahead; stopping",
                         throttle_duration_sec=5.0)
+            else:
+                self._stop_latched = False
 
         # override by brake command if control is disabled
         if not self._enable_control:

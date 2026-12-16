@@ -7,7 +7,9 @@ data[N*4+0]=x, [N*4+1]=y, [N*4+2]=z, [N*4+3]=radius per object.
 from multi_purpose_mpc_ros.core.map import (
     Obstacle,
     find_blocking_obstacle,
+    find_obstacle_ahead,
     obstacles_from_flat_array,
+    zone_entry_distance,
 )
 
 
@@ -66,6 +68,19 @@ def test_blocking_stop_vs_overtake():
     assert find_blocking_obstacle(path, 0, [Obstacle(cx=10.0, cy=2.8, radius=0.5)]) is None
     # Obstacle behind the car -> ignored.
     assert find_blocking_obstacle(path, 0, [Obstacle(cx=-5.0, cy=0.0, radius=2.5)]) is None
+
+
+def test_zone_entry_and_obstacle_ahead():
+    path = _Path()  # wps at x=0..39, y=0, corridor 6 m
+    # Zone centred 20 m ahead, 10 m long along path (yaw 0 = along +x).
+    hit = zone_entry_distance(path, 0, (20.0, 0.0, 0.0, 10.0, 6.0))
+    assert hit is not None and hit[0] == 15.0 and hit[1] == 10.0
+    # Zone off the path -> never entered.
+    assert zone_entry_distance(path, 0, (20.0, 20.0, 0.0, 10.0, 6.0)) is None
+    # Closest obstacle ahead (any size): first walked waypoint near it.
+    ahead = find_obstacle_ahead(path, 0, [Obstacle(cx=10.0, cy=0.0, radius=0.5)])
+    assert ahead is not None and ahead[1] == 0.5 and 0.0 < ahead[0] <= 10.0
+    assert find_obstacle_ahead(path, 0, [Obstacle(cx=10.0, cy=30.0, radius=0.5)]) is None
 
 
 def test_blocking_in_narrow_corridor():

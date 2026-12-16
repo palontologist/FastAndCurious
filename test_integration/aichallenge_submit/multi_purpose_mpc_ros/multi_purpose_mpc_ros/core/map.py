@@ -93,6 +93,72 @@ def find_blocking_obstacle(path, wp_id, obstacles, vehicle_width=2.3, lookahead_
     return best
 
 
+def _walk_waypoints_ahead(path, wp_id, lookahead_m):
+    """Yield (waypoint, cumulative_distance_m) from wp_id up to lookahead."""
+    walked = []
+    dist = 0.0
+    prev = None
+    for k in range(path.n_waypoints):
+        wp = path.get_waypoint(wp_id + k)
+        if prev is not None:
+            dist += float(np.hypot(wp.x - prev.x, wp.y - prev.y))
+        if dist > lookahead_m:
+            break
+        walked.append((wp, dist))
+        prev = wp
+        if not path.circular and wp_id + k >= path.n_waypoints - 1:
+            break
+    return walked
+
+
+def find_obstacle_ahead(path, wp_id, obstacles, lookahead_m=40.0):
+    """
+    Closest obstacle near the path ahead: returns ``(distance_m, radius)``
+    measured along the path to the nearest walked waypoint the obstacle
+    is near (within corridor half-width + radius), or ``None``.
+    """
+    if not obstacles or path.n_waypoints < 2:
+        return None
+    best = None
+    for obstacle in obstacles:
+        for wp, d in _walk_waypoints_ahead(path, wp_id, lookahead_m):
+            if d < 1.0:
+                continue
+            if np.hypot(obstacle.cx - wp.x, obstacle.cy - wp.y) <= max(wp.ub, -wp.lb) + obstacle.radius:
+                if best is None or d < best[0]:
+                    best = (d, obstacle.radius)
+                break
+    return best
+
+
+def zone_entry_distance(path, wp_id, area, lookahead_m=30.0):
+    """
+    Distance along the path to enter a rectangular zone (e.g. the red
+    stop area published on /aichallenge/pitstop/area).
+
+    ``area`` is ``(cx, cy, yaw, size_x, size_y)`` in the map frame.
+    Returns ``(entry_distance_m, extent_along_path_m)`` for the first
+    walked waypoint inside the zone, or ``None`` if the path does not
+    enter the zone within the lookahead.
+    """
+    cx, cy, yaw, size_x, size_y = area
+    cos_yaw, sin_yaw = np.cos(yaw), np.sin(yaw)
+    entry = None
+    last_inside = None
+    for wp, d in _walk_waypoints_ahead(path, wp_id, lookahead_m):
+        dx = wp.x - cx
+        dy = wp.y - cy
+        lon = cos_yaw * dx + sin_yaw * dy
+        lat = -sin_yaw * dx + cos_yaw * dy
+        if abs(lon) <= size_x / 2.0 and abs(lat) <= size_y / 2.0:
+            if entry is None:
+                entry = d
+            last_inside = d
+    if entry is None:
+        return None
+    return entry, (last_inside - entry)
+
+
 def obstacles_from_flat_array(data):
     """
     Parse the simulator's ``/aichallenge/objects`` payload
