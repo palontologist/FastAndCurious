@@ -39,6 +39,60 @@ class Obstacle:
         ax.add_patch(circle)
 
 
+def find_blocking_obstacle(path, wp_id, obstacles, vehicle_width=2.3, lookahead_m=15.0):
+    """
+    SafetyGate "stop" check: is an obstacle ahead blocking the corridor
+    (no free side wide enough for the vehicle), as opposed to an
+    overtakeable one with room beside it?
+
+    Walks waypoints from ``wp_id`` up to ``lookahead_m`` along the path.
+    For each obstacle near a walked waypoint, computes the free room on
+    both sides within that waypoint's corridor bounds (ub/lb):
+
+        room_left  = ub - (signed_lateral + radius)
+        room_right = (signed_lateral - radius) - lb     (lb is negative)
+
+    If neither side fits ``vehicle_width``, the obstacle blocks the
+    corridor. Returns ``(distance_m, radius)`` for the closest blocking
+    obstacle (distance measured along the path to its nearest waypoint),
+    or ``None`` when nothing blocks the corridor within the lookahead.
+    """
+    if not obstacles or path.n_waypoints < 2:
+        return None
+
+    walked = []
+    dist = 0.0
+    prev = None
+    for k in range(path.n_waypoints):
+        wp = path.get_waypoint(wp_id + k)
+        if prev is not None:
+            dist += float(np.hypot(wp.x - prev.x, wp.y - prev.y))
+        if dist > lookahead_m:
+            break
+        walked.append((wp, dist))
+        prev = wp
+        if not path.circular and wp_id + k >= path.n_waypoints - 1:
+            break
+
+    best = None
+    for obstacle in obstacles:
+        for wp, d in walked:
+            if d < 1.0:
+                continue  # beside the car, not ahead of it
+            dx = obstacle.cx - wp.x
+            dy = obstacle.cy - wp.y
+            if np.hypot(dx, dy) > max(wp.ub, -wp.lb) + obstacle.radius:
+                continue  # nowhere near this waypoint
+            s_lat = -np.sin(wp.psi) * dx + np.cos(wp.psi) * dy
+            room_left = wp.ub - (s_lat + obstacle.radius)
+            room_right = (s_lat - obstacle.radius) - wp.lb
+            if room_left < vehicle_width and room_right < vehicle_width:
+                if best is None or d < best[0]:
+                    best = (d, obstacle.radius)
+                break  # closest waypoint for this obstacle found
+    return best
+
+
 def obstacles_from_flat_array(data):
     """
     Parse the simulator's ``/aichallenge/objects`` payload

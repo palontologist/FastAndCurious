@@ -37,7 +37,7 @@ from multi_purpose_mpc_ros.v2x_vehicle_tracker import (
 )
 
 # Multi_Purpose_MPC
-from multi_purpose_mpc_ros.core.map import Map, Obstacle, obstacles_from_flat_array
+from multi_purpose_mpc_ros.core.map import Map, Obstacle, obstacles_from_flat_array, find_blocking_obstacle
 from multi_purpose_mpc_ros.core.reference_path import ReferencePath
 from multi_purpose_mpc_ros.core.spatial_bicycle_models import BicycleModel
 from multi_purpose_mpc_ros.core.MPC import MPC
@@ -244,6 +244,68 @@ class MPCController(Node):
 
         return reference_path
 
+    def _build_reversed_csv_path(self) -> Optional[ReferencePath]:
+        """Closed csv loop traversed in reverse (Reverse-course scenario)."""
+        fwd = self._csv_reference_path
+        xs = [wp.x for wp in fwd.waypoints][::-1]
+        ys = [wp.y for wp in fwd.waypoints][::-1]
+        cfg_ref_path = self._cfg.reference_path # type: ignore
+        path = ReferencePath(
+            self._map, xs, ys,
+            cfg_ref_path.resolution, cfg_ref_path.smoothing_distance,
+            cfg_ref_path.max_width, True)
+        mpc_config = self._mpc_cfg
+        ok = path.compute_speed_profile({
+            "a_min": mpc_config.a_min, "a_max": mpc_config.a_max,
+            "v_min": 0.0, "v_max": mpc_config.v_max, "ay_max": mpc_config.ay_max})
+        if not ok:
+            return None
+        if not self.USE_OBSTACLE_AVOIDANCE:
+            path.update_simple_path_constraints(self._mpc.N, self._car.safety_margin)
+        return path
+
+    def _maybe_use_reversed_csv(self, pose) -> None:
+        """At startup, if the car heading is opposite the forward csv loop
+        direction at the closest waypoint (Reverse-course spawn), follow
+        the reversed loop instead of driving the wrong way around."""
+        wp = self._csv_reference_path.get_waypoint(self._car.wp_id)
+        if np.cos(pose.theta - wp.psi) >= 0:
+            return
+        try:
+            reversed_path = self._build_reversed_csv_path()
+        except Exception as e:
+            self.get_logger().warn(
+                f"Failed to build reversed reference path ({e!r}); using forward csv path")
+            return
+        if reversed_path is None:
+            self.get_logger().warn("Reversed reference path has no valid speed profile; using forward csv path")
+            return
+        self._reference_path = reversed_path
+        self._car.reference_path = reversed_path
+        self._car.update_reference_path(reversed_path)
+        self._using_reversed_csv = True
+        self.get_logger().warn(
+            "Heading opposite to forward csv loop direction; "
+            "following reversed reference path (Reverse scenario)")
+
+    def _narrow_corridor_cap_kmh(self) -> Optional[float]:
+        """Speed cap when the drivable corridor ahead is narrow (Narrow /
+        Curve scenarios): narrower corridor -> lower cap."""
+        path = self._car.reference_path
+        min_width = np.inf
+        for k in range(self._mpc.N):
+            wp = path.get_waypoint(self._car.wp_id + k)
+            if wp.ub is None or wp.lb is None:
+                continue
+            min_width = min(min_width, wp.ub - wp.lb)
+        if min_width < 3.0:
+            return 8.0
+        if min_width < 4.0:
+            return 12.0
+        if min_width < 5.0:
+            return 16.0
+        return None
+
     def _try_update_reference_path_from_topic(self) -> None:
         """Swap in the latest topic trajectory if it is new and usable.
 
@@ -303,12 +365,22 @@ class MPCController(Node):
                 f"{remaining_m:.1f} m remaining from nearest waypoint; keeping current path",
                 throttle_duration_sec=5.0)
             return
+        # Heading must roughly agree with the path direction at the nearest
+        # waypoint (a reversed-course spawn must not adopt the forward
+        # raceline; the reversed csv path is used instead).
+        heading_align = float(np.cos(pose.theta - new_path.waypoints[nearest_idx].psi))
+        if heading_align < 0.3:
+            self.get_logger().warn(
+                f"Ignoring trajectory heading-misaligned (cos={heading_align:.2f}); keeping current path",
+                throttle_duration_sec=5.0)
+            return
         if not self.USE_OBSTACLE_AVOIDANCE:
             new_path.update_simple_path_constraints(self._mpc.N, self._car.safety_margin)
         self._reference_path = new_path
         self._car.reference_path = new_path
         self._car.update_reference_path(new_path)
         self._using_topic_path = True
+        self._using_reversed_csv = False
         self._topic_path_hash = points_hash
         self.get_logger().info(
             f"Following topic trajectory: {new_path.n_waypoints} waypoints, "
@@ -550,6 +622,10 @@ class MPCController(Node):
         self._using_topic_path = False
         self._topic_path_hash: Optional[int] = None
         self._last_topic_build_loop = -10 ** 9
+        # Reverse-course state: forward csv loop kept for possible reversal.
+        self._csv_reference_path = self._reference_path
+        self._using_reversed_csv = False
+        self._filtered_obstacles: List[Obstacle] = []
 
         # Obstacles
         if self.USE_OBSTACLE_AVOIDANCE:
@@ -972,6 +1048,7 @@ class MPCController(Node):
                 self._map.reset_map()
                 filtered_dynamic = self._filter_obstacles_to_corridor(
                     self._dynamic_obstacles + self._object_obstacles)
+                self._filtered_obstacles = filtered_dynamic
                 self._map.add_obstacles(self._static_obstacles + filtered_dynamic)
                 self._reference_path.reset_dynamic_constraints()
             except Exception as e:  # a bad V2X sample must not kill control
@@ -1023,7 +1100,7 @@ class MPCController(Node):
         # ref_vel sections are tuned by csv-loop wp_id; on a topic path wp_id
         # indexes different geometry, so use the topic path's own speed
         # profile (computed in _create_reference_path_from_autoware_trajectory).
-        if self._ref_vel_configulator is not None and not self._using_topic_path:
+        if self._ref_vel_configulator is not None and not self._using_topic_path and not self._using_reversed_csv:
             ref_vel_mps = self._ref_vel_configulator.get_ref_vel(self._mpc.model.wp_id)
             ref_vel_kmph = min(
                 kmh_to_m_per_sec(ref_vel_mps),
@@ -1031,6 +1108,30 @@ class MPCController(Node):
             self._mpc.update_v_max(ref_vel_kmph)
             v_ref: List[float] = [ref_vel_kmph] * len(self._reference_path.waypoints)
             self._reference_path.set_v_ref(v_ref)
+
+        # SafetyGate behaviours (gate mode only; practice mode never enters):
+        # narrow-corridor speed cap + stop before a blocking obstacle.
+        if self.USE_OBSTACLE_AVOIDANCE:
+            ref_vel_active = (self._ref_vel_configulator is not None
+                              and not self._using_topic_path
+                              and not self._using_reversed_csv)
+            cap_kmh = self._narrow_corridor_cap_kmh()
+            if cap_kmh is not None:
+                self._mpc.update_v_max(min(kmh_to_m_per_sec(cap_kmh), self._mpc_cfg.v_max))
+            elif not ref_vel_active:
+                self._mpc.update_v_max(self._mpc_cfg.v_max)
+            blocking = find_blocking_obstacle(
+                self._car.reference_path, self._car.wp_id,
+                self._filtered_obstacles,
+                vehicle_width=float(self._cfg.bicycle_model.width))  # type: ignore
+            if blocking is not None:
+                d_block, r_block = blocking
+                brake_dist = abs(v) ** 2 / (2.0 * abs(self._mpc_cfg.a_min)) + r_block + 2.0
+                if d_block <= brake_dist + 3.0:
+                    u[0] = 0.0
+                    self.get_logger().warn(
+                        f"Blocking obstacle {d_block:.1f} m ahead; stopping",
+                        throttle_duration_sec=5.0)
 
         # override by brake command if control is disabled
         if not self._enable_control:
@@ -1110,6 +1211,7 @@ class MPCController(Node):
         pose = odom_to_pose_2d(self._odom) # type: ignore
         self._car.update_states(pose.x, pose.y, pose.theta)
         self._car.update_reference_path(self._car.reference_path)
+        self._maybe_use_reversed_csv(pose)
 
         # Start on the topic trajectory right away when one was received,
         # instead of driving the csv path for 100 loops and teleporting.
