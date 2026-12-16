@@ -283,13 +283,24 @@ class MPCController(Node):
         if new_path is None or new_path.n_waypoints < 50:
             return
         # Reject plans that do not cover the car (wrong-segment teleport
-        # would also corrupt wp_id and the ref_vel section lookup).
+        # would also corrupt wp_id and the ref_vel section lookup), and
+        # plans whose closest waypoint is near the END of the path: the
+        # garage raceline passes the track start twice, so from a track-
+        # start spawn the closest waypoint is wp ~545/568 with ~15 m of
+        # path left; accepting it drives to the open end and stops
+        # forever (v_ref=0 at the final waypoint). Require a meaningful
+        # remaining length ahead of the car.
         pose = self._car.temporal_state
         wps_xy = np.array([(wp.x, wp.y) for wp in new_path.waypoints])
-        dist_to_path = float(np.min(np.hypot(wps_xy[:, 0] - pose.x, wps_xy[:, 1] - pose.y)))
-        if dist_to_path > 15.0:
+        dists = np.hypot(wps_xy[:, 0] - pose.x, wps_xy[:, 1] - pose.y)
+        nearest_idx = int(np.argmin(dists))
+        dist_to_path = float(dists[nearest_idx])
+        s_at_nearest = float(np.cumsum(new_path.segment_lengths)[nearest_idx])
+        remaining_m = new_path.length - s_at_nearest
+        if dist_to_path > 15.0 or remaining_m < max(25.0, 0.10 * new_path.length):
             self.get_logger().warn(
-                f"Ignoring trajectory {dist_to_path:.1f} m from car; keeping current path",
+                f"Ignoring trajectory: {dist_to_path:.1f} m from car, "
+                f"{remaining_m:.1f} m remaining from nearest waypoint; keeping current path",
                 throttle_duration_sec=5.0)
             return
         if not self.USE_OBSTACLE_AVOIDANCE:
@@ -703,11 +714,15 @@ class MPCController(Node):
             msg.upper_bounds, msg.lower_bounds, msg.rows, msg.cols)
 
     def _v2x_callback(self, msg: V2XVehiclePositionArray) -> None:
-        self._v2x_tracker.update(msg)
-        predictions = self._v2x_tracker.predict_all(self._v2x_t_samples)
-        self._dynamic_obstacles = predictions_to_obstacles(
-            predictions, self._v2x_vehicle_radius)
-        self._obstacles_updated = True
+        try:
+            self._v2x_tracker.update(msg)
+            predictions = self._v2x_tracker.predict_all(self._v2x_t_samples)
+            self._dynamic_obstacles = predictions_to_obstacles(
+                predictions, self._v2x_vehicle_radius)
+            self._obstacles_updated = True
+        except Exception as e:  # malformed/unexpected V2X payload: ignore sample
+            self.get_logger().warn(
+                f"Ignoring malformed V2X message ({e!r})", throttle_duration_sec=5.0)
 
     def _filter_obstacles_to_corridor(self, obstacles: List[Obstacle]) -> List[Obstacle]:
         if not obstacles or self._waypoint_xy.size == 0:
@@ -904,6 +919,16 @@ class MPCController(Node):
             # precomputed, unchanged plans skipped; failures keep csv path)
             if self._cfg.reference_path.update_by_topic: # type: ignore
                 self._try_update_reference_path_from_topic()
+            if self._using_topic_path:
+                remaining_m = self._car.reference_path.length - self._car.s
+                if remaining_m < 15.0:
+                    # Open topic path ended (planned stop / route end):
+                    # hold position (v_ref=0 at final waypoint) instead of
+                    # silently sitting forever with no explanation.
+                    self.get_logger().warn(
+                        "Topic trajectory end reached; holding stop. "
+                        "Use practice_mode:=true for continuous csv laps.",
+                        throttle_duration_sec=10.0)
 
             def plot_reference_path(car):
                 import matplotlib.pyplot as plt
@@ -916,10 +941,15 @@ class MPCController(Node):
 
         if self.USE_OBSTACLE_AVOIDANCE and self._obstacles_updated:
             self._obstacles_updated = False
-            self._map.reset_map()
-            filtered_dynamic = self._filter_obstacles_to_corridor(self._dynamic_obstacles)
-            self._map.add_obstacles(self._static_obstacles + filtered_dynamic)
-            self._reference_path.reset_dynamic_constraints()
+            try:
+                self._map.reset_map()
+                filtered_dynamic = self._filter_obstacles_to_corridor(self._dynamic_obstacles)
+                self._map.add_obstacles(self._static_obstacles + filtered_dynamic)
+                self._reference_path.reset_dynamic_constraints()
+            except Exception as e:  # a bad V2X sample must not kill control
+                self.get_logger().warn(
+                    f"Obstacle map update failed ({e!r}); keeping previous map",
+                    throttle_duration_sec=5.0)
 
         is_colliding = False
         if self._last_colliding_time is not None:
@@ -1038,7 +1068,14 @@ class MPCController(Node):
     def run(self) -> None:
         self._wait_until_clock_received()
         self._wait_until_odom_received()
-        self._wait_until_trajectory_received(self._trajectory_wait_timeout)
+        # No blocking trajectory wait at startup: if the evaluator stack
+        # publishes no trajectory (or sim time is frozen until control
+        # starts), a sim-clock timeout here can hang the node forever.
+        # The control loop picks the topic up via
+        # _try_update_reference_path_from_topic() as soon as a valid one
+        # arrives; until then the circular csv loop drives. The
+        # trajectory_wait_timeout parameter is retained for launch
+        # compatibility but no longer blocks startup.
         self._wait_until_path_constraints_received()
 
         # initialize car states

@@ -255,7 +255,7 @@ class MPC:
         # the fallback below reuses the last control chunk.
         try:
             self._init_problem(N, self.model.safety_margin)
-        except (TypeError, ValueError):
+        except Exception:  # incl. IndexError from avoidance corridor code: never kill the node
             self.infeasibility_counter += 1
             id = nu * (self.infeasibility_counter + 1)
             if id + 2 < len(self.current_control):
@@ -311,7 +311,7 @@ class MPC:
             self.infeasibility_counter = 0
             self.last_solved_wp_id = self.model.wp_id
 
-        except (TypeError, ValueError):  # was `except TypeError or ValueError` (= TypeError only)
+        except Exception:  # was `except TypeError or ValueError` (= TypeError only)
             id = nu * (self.infeasibility_counter + 1)
             if id + 2 < len(self.current_control):
                 u = np.array(self.current_control[id:id+2])
