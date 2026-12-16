@@ -271,29 +271,64 @@ class MPCController(Node):
             path.update_simple_path_constraints(self._mpc.N, self._car.safety_margin)
         return path
 
-    def _maybe_use_reversed_csv(self, pose) -> None:
-        """At startup, if the car heading is opposite the forward csv loop
-        direction at the closest waypoint (Reverse-course spawn), follow
-        the reversed loop instead of driving the wrong way around."""
-        wp = self._csv_reference_path.get_waypoint(self._car.wp_id)
-        if np.cos(pose.theta - wp.psi) >= 0:
-            return
-        try:
-            reversed_path = self._build_reversed_csv_path()
-        except Exception as e:
-            self.get_logger().warn(
-                f"Failed to build reversed reference path ({e!r}); using forward csv path")
-            return
-        if reversed_path is None:
-            self.get_logger().warn("Reversed reference path has no valid speed profile; using forward csv path")
-            return
-        self._reference_path = reversed_path
-        self._car.reference_path = reversed_path
-        self._car.update_reference_path(reversed_path)
-        self._using_reversed_csv = True
-        self.get_logger().warn(
-            "Heading opposite to forward csv loop direction; "
-            "following reversed reference path (Reverse scenario)")
+    def _switch_csv_path(self, reversed_direction: bool) -> bool:
+        if reversed_direction:
+            if self._reversed_csv_path is None:
+                try:
+                    self._reversed_csv_path = self._build_reversed_csv_path()
+                except Exception as e:
+                    self.get_logger().warn(
+                        f"Failed to build reversed reference path ({e!r}); keeping forward csv path")
+                    return False
+                if self._reversed_csv_path is None:
+                    self.get_logger().warn("Reversed reference path has no valid speed profile; keeping forward csv path")
+                    return False
+            target = self._reversed_csv_path
+        else:
+            target = self._csv_reference_path
+        self._reference_path = target
+        self._car.reference_path = target
+        self._car.update_reference_path(target)
+        self._using_reversed_csv = reversed_direction
+        return True
+
+    def _update_direction_from_heading(self) -> None:
+        """Keep the csv loop direction aligned with the car heading.
+
+        The SafetyGate runs all six scenarios in ONE node session (the
+        simulator teleports/resets the kart between tests), so this runs
+        at startup AND periodically in the control loop: a Reverse-course
+        spawn mid-run must switch to the reversed loop, and a later
+        forward spawn must switch back. A topic path whose direction no
+        longer agrees with the heading is dropped back to the csv loop.
+        """
+        pose = self._car.temporal_state
+        dists = np.hypot(self._forward_xy[:, 0] - pose.x, self._forward_xy[:, 1] - pose.y)
+        fwd_wp = self._csv_reference_path.waypoints[int(np.argmin(dists))]
+        align_fwd = float(np.cos(pose.psi - fwd_wp.psi))
+        dropped_topic = False
+        if self._using_topic_path:
+            twp = self._car.reference_path.get_waypoint(self._car.wp_id)
+            if float(np.cos(pose.psi - twp.psi)) < -0.5:
+                self.get_logger().warn(
+                    "Heading opposite topic trajectory direction (scenario reset?); "
+                    "dropping topic path back to csv loop")
+                self._using_topic_path = False
+                self._topic_path_hash = None
+                dropped_topic = True
+            else:
+                return
+        if dropped_topic:
+            self._switch_csv_path(align_fwd < 0)
+        elif align_fwd < 0 and not self._using_reversed_csv:
+            if self._switch_csv_path(True):
+                self.get_logger().warn(
+                    "Heading opposite forward csv loop direction; "
+                    "following reversed reference path (Reverse scenario)")
+        elif align_fwd > 0.5 and self._using_reversed_csv:
+            if self._switch_csv_path(False):
+                self.get_logger().warn(
+                    "Heading aligned with forward csv loop; resuming forward reference path")
 
     def _narrow_corridor_cap_kmh(self) -> Optional[float]:
         """Speed cap when the drivable corridor ahead is narrow (Narrow /
@@ -631,6 +666,8 @@ class MPCController(Node):
         self._last_topic_build_loop = -10 ** 9
         # Reverse-course state: forward csv loop kept for possible reversal.
         self._csv_reference_path = self._reference_path
+        self._forward_xy = np.array([(wp.x, wp.y) for wp in self._reference_path.waypoints])
+        self._reversed_csv_path: Optional[ReferencePath] = None
         self._using_reversed_csv = False
         self._filtered_obstacles: List[Obstacle] = []
         # Simulator judging zone from /aichallenge/pitstop/area:
@@ -1070,6 +1107,9 @@ class MPCController(Node):
             # precomputed, unchanged plans skipped; failures keep csv path)
             if self._cfg.reference_path.update_by_topic: # type: ignore
                 self._try_update_reference_path_from_topic()
+            # Scenario resets teleport the kart mid-run (single node session
+            # for all six tests): re-check loop direction vs heading.
+            self._update_direction_from_heading()
             if self._using_topic_path:
                 remaining_m = self._car.reference_path.length - self._car.s
                 if remaining_m < 15.0:
@@ -1308,7 +1348,7 @@ class MPCController(Node):
         pose = odom_to_pose_2d(self._odom) # type: ignore
         self._car.update_states(pose.x, pose.y, pose.theta)
         self._car.update_reference_path(self._car.reference_path)
-        self._maybe_use_reversed_csv(pose)
+        self._update_direction_from_heading()
 
         # Start on the topic trajectory right away when one was received,
         # instead of driving the csv path for 100 loops and teleporting.

@@ -185,8 +185,12 @@
   </group>
 
 
-  <!-- Stuck Recovery Controller -->
-  <node pkg="stuck_recovery_controller" exec="stuck_recovery_controller_node" name="stuck_recovery_controller" output="screen">
+  <!-- Stuck Recovery Controller: practice/battle only. In SafetyGate mode
+       its reverse+boost cycles can ram the obstacle the test is judging
+       (contact = fail), and a stop-zone hold must not be "recovered" out
+       of. Oct 10 gate log shows it firing repeatedly at ~0 velocity. -->
+  <node pkg="stuck_recovery_controller" exec="stuck_recovery_controller_node" name="stuck_recovery_controller" output="screen"
+        if="$(eval &quot;'$(var practice_mode)' == 'true'&quot;)">
     <param name="use_sim_time" value="$(var use_sim_time)"/>
   </node>
   <!-- Map -->
