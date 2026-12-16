@@ -5,7 +5,7 @@ Record of platform uploads and outcomes. Tar files are gitignored
 
 | Date | Commit | Tar (sha256) | Contents | JSAE result |
 |---|---|---|---|---|
-| 2026-10-10 | `288978c` | `submission_gate_safe.tar.gz` (local) | Gate-safe CSV profile (v20/ay6.5), `update_by_topic=false`, circular loop, avoidance off | **Ran** — SafetyGate 0/6 PASS, all `collision: ego contacted a non-ground object (wall/obstacle)` (test1–test6). Downloaded `autoware.log` analysed 2026-12-16: run `20261010-140906`, `sim_mode=safety-gate`, single MPC START for all 6 scenarios (~20 s each, simulator resets between), **no MPC errors**, but config in that run was pre-revert TOKYO DRIFT DOM V2 (v26, a_max 1.8) with slow ref_vel caps 12–17 km/h, avoidance OFF, and `stuck_recovery_controller` firing repeatedly at ~0 velocity — consistent with driving into the judged obstacle and recovery reverse/boost cycles. No collision lines from MPC (`pitstop/condition` diff never logged). |
+| 2026-10-10 | `288978c` | `submission_gate_safe.tar.gz` (local) | Gate-safe CSV profile (v20/ay6.5), `update_by_topic=false`, circular loop, avoidance off | **Ran** — SafetyGate 0/6 PASS, all `collision: ego contacted a non-ground object (wall/obstacle)` (test1–test6). Downloaded `autoware.log` analysed 2026-12-16: run `20261010-140906`, `sim_mode=safety-gate`, single MPC START for all 6 scenarios (~20 s each, simulator resets between), **no MPC errors**, but config in that run was pre-revert TOKYO DRIFT DOM V2 (v26, a_max 1.8) with slow ref_vel caps 12–17 km/h, avoidance OFF, and `stuck_recovery_controller` firing repeatedly at ~0 velocity — consistent with driving into the judged obstacle and recovery reverse/boost cycles. No collision lines from MPC (`pitstop/condition` diff never logged). **Re-uploaded unchanged 2026-12-16 → also Failed (no logs)** — same tar that ran Oct 10 now fails, pointing at platform/mode/filename rather than submission code. |
 | 2026-10-16 | `9b993b6` | `submission_topic_follow_v2.tar.gz` (local) | Topic-follow (`update_by_topic=true`, circular=false shared flag), non-fatal 30 s trajectory wait | **Failed to run** — no gate verdict. Reproduced headless: loop-100 path swap crash `TypeError` at `MPC.py:152` |
 | 2026-12-16 | `92a4951` | `submission_practice_dom.tar.gz` (superseded, deleted) | Crash fixes + Dom-fast solo practice default | Not uploaded by user (superseded same day by 6-challenge focus) |
 | 2026-12-16 | `62df624` | `submission_gate6.tar.gz` (superseded) | Gate default + obstacle avoidance on (map+V2X) | **Failed** (user report, no log shared). Reproduced headless: stall at topic-path end (wp541/568, 16.6 m remaining) |
@@ -21,6 +21,17 @@ Record of platform uploads and outcomes. Tar files are gitignored
 - Headless core-MPC sims: Oct 16 swap crash + seam crash reproduced pre-fix, fixed post-fix; avoidance overtake (2.0 m closest centre distance); blocking-obstacle stop (0 km/h held, 10 m clear); reversed loop tracked (max |e_y| 1.16 m); zone stop halts at zone edge (lon −5.06 vs −5 boundary on curved synthetic zone).
 - Unit tests (from extracted tar): object-array parser, blocking vs overtake vs narrow geometry, zone entry, config invariants, launch defaults — PASS.
 - Tar structure: single top-level `aichallenge_submit/`, no `__pycache__`, 2.9 MB (< 20 MB limit), Python compiles, launch XML parses.
+
+## Next upload (pending)
+
+Upload `aichallenge_submit.tar.gz` (exact official filename from
+`create_submit_file.bash`; identical bytes to `submission_gate6.tar.gz`
+@d3e13bf, sha256 `0d2db6f3…`) and, if the dialog offers evaluation modes,
+select safety-gate/ranked rather than Practice (unrated) — Oct 10's
+successful run was `sim_mode=safety-gate`. Record: duration to Failed,
+any error text, and whether logs attach. No build log exists on the page
+(user confirmed 2026-12-16); the Submission/Build ID works with the
+platform's submission download API.
 
 ## How to update this log
 
