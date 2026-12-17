@@ -24,6 +24,20 @@ Record of platform uploads and outcomes. Tar files are gitignored
 
 | 2026-12-16/17 | `d3e13bf` | `aichallenge_submit.tar.gz` (exact official filename, identical bytes to row above) | Same tar as row above, uploaded under the official filename | **FAILED** — Submission ID `e8c294b1-cba1-4319-bba1-331ba8cc5d09`, submitted 2026-12-17 03:53:11, Practice (unrated), Gate `—`, no GATE marks shown, no logs attached. Filename eliminated as a variable. (Mode hypothesis retracted 2026-12-17: Oct 10 Success was also Practice (unrated), ID `1505441c…`, submitted 13:58:19, run output 14:09:06.) |
 
+## Judging rule (user-confirmed, 2026-12-17)
+
+For these gate tests, **any contact before reaching the judging area
+fails the test** — hitting a wall en route, or hitting another kart,
+is a fail regardless of later behaviour. Zero-contact en route is the
+priority over speed. Current gate-mode protections: map-corridor MPC
+constraints with 1.63 m safety margin (`width/√2`, width 2.30) and
+corridor-centre target, `R[1]=1e8` anti-weave damping, narrow-corridor
+speed caps, dynamic obstacles from `/aichallenge/objects` + V2X
+(kart/overtake), blocking-obstacle stop, stuck recovery **off** in gate
+mode (its reverse/boost cycles caused repeated contact in the Oct 10
+log). Still blocked on platform build/run failure (no verdicts at all
+since Dec 16) — bisect upload pending.
+
 ## Final board semantics (platform help text, 2026-12-17)
 
 - Two slots per team: one practice run for the **simulated final**, one
