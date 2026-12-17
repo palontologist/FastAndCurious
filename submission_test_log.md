@@ -61,10 +61,16 @@ tar pending upload.
 
 ## Next upload (pending)
 
-Upload fixed `aichallenge_submit.tar.gz` (sha256 `43dd0422…`, gate mode
-publishes directly to `/control/command/control_cmd`). Record: new
-Submission ID, duration, Gate marks, and download the new
+Upload sample-based hybrid `aichallenge_submit.tar.gz`
+(sha256 `0767aed9…`, built by `build_sample_based_submission.sh`:
+organizers' sample tar verbatim + our `multi_purpose_mpc_ros` ported in
++ `use_obstacle_avoidance` default true in sample `mpc.launch.xml`).
+Record: new Submission ID, duration, Gate marks, and download the new
 `autoware.log` (grep `mpc_controller`: START, zone/stop/direction logs).
+Note: an intermediate tar (`63af1d69…`, restored Dom V2 launches) was
+built but **not uploaded** — superseded by this sample-based hybrid per
+user direction ("refer to the first sample submit file because that
+works").
 
 ## Next pieces of evidence needed (superseded)
 

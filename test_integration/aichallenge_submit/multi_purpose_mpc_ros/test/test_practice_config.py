@@ -60,13 +60,15 @@ def test_launch_defaults_cover_gate_challenges():
         assert _arg_default(LAUNCH_DIR / rel, "practice_mode") is None, rel
     # Obstacle avoidance defaults on (mpc.launch.xml gate path).
     assert _arg_default(LAUNCH_DIR / "control/mpc.launch.xml", "use_obstacle_avoidance") == "true"
-    # Control path consistency: MPC remaps to nominal topic AND the
-    # stuck-recovery relay node is launched (unconditional pair, as Oct 10).
+    # Control path consistency: MPC remaps to the nominal topic IFF the
+    # stuck-recovery relay node is launched. Either pair works (sample:
+    # neither; Dom V2: both); a mismatch strands control with no
+    # publisher to /control/command/control_cmd (Dec 17 failure mode).
     mpc_text = (LAUNCH_DIR / "control/mpc.launch.xml").read_text()
     ref_text = (LAUNCH_DIR / "reference.launch.xml").read_text()
-    assert "/control/command/nominal_control_cmd" in mpc_text
-    assert "stuck_recovery_controller_node" in ref_text
-    assert "raceline_awsim_30km_from_garage.csv" in ref_text
+    assert ("/control/command/nominal_control_cmd" in mpc_text) == \
+        ("stuck_recovery_controller_node" in ref_text)
+    assert "raceline_awsim_30km" in ref_text
 
 
 def test_ref_vel_dom_alignment_and_caps():
