@@ -27,6 +27,10 @@
          never come; fall back to the (circular_csv) loop after 10 s.
          Practice mode sets update_by_topic=false, so this is inert there. -->
     <param name="trajectory_wait_timeout" value="10.0"/>
-    <remap from="/control/command/control_cmd" to="/control/command/nominal_control_cmd"/>
+    <!-- Practice mode: relay through stuck_recovery's nominal topic.
+         Gate mode: stuck recovery is OFF, so MPC must publish straight to
+         /control/command/control_cmd (remap to itself) - otherwise no
+         publisher reaches the simulator at all. -->
+    <remap from="/control/command/control_cmd" to="$(eval '&quot;/control/command/nominal_control_cmd&quot; if &quot;$(var practice_mode)&quot; == &quot;true&quot; else &quot;/control/command/control_cmd&quot;')"/>
   </node>
 </launch>
