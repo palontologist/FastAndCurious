@@ -24,17 +24,31 @@ Record of platform uploads and outcomes. Tar files are gitignored
 
 | 2026-12-16/17 | `d3e13bf` | `aichallenge_submit.tar.gz` (exact official filename, identical bytes to row above) | Same tar as row above, uploaded under the official filename | **FAILED** (user report 2026-12-17, no details shared yet: mode chosen / duration / error text pending). Filename eliminated as a variable; remaining suspects: evaluation-mode selection (Oct 10 success was `sim_mode=safety-gate`; Dec 16 failure was Practice/unrated), submission rate limits on the day (30 min apart, 10/day), or a platform-side build-environment change since Oct 10. |
 
-## Next upload (pending)
+## Final board semantics (platform help text, 2026-12-17)
 
-If the dialog offers evaluation modes, select safety-gate/ranked rather
-than Practice (unrated) — Oct 10's successful run was
-`sim_mode=safety-gate`. Record: new Submission ID, mode chosen, duration
-to Failed, any error text, and whether logs attach. No build log exists
-on the page (user confirmed 2026-12-16); the Submission/Build ID works
-with the platform's submission download API. If failures persist across
-modes/tars, escalate to organizers via Slack (per submission guide) with
-the Submission IDs — same tar ran Oct 10, so this is platform-side until
-proven otherwise.
+- Two slots per team: one practice run for the **simulated final**, one
+  to run on the **actual vehicle**. One build per slot — a new submission
+  replaces the previous build in that slot.
+- `GATE` column: for Practice runs, safety-gate result as passed/total
+  (`CLEAR` in green when every test passed), one mark per test
+  (green = passed; hover a mark for the fail reason). `—` means the run
+  recorded no verdict (died before any test verdict).
+- `LAPS` / `BEST LAP`: recorded laps / best lap parsed from the result.
+- The Dec 16–17 failures occupy the sim-final practice slot (last upload
+  wins); a successful upload is required to replace the failed build
+  there. The actual-vehicle slot needs its own build later (vehicle mode:
+  `simulation:=false`, speed limits/fouls differ — do not reuse the gate
+  tar blindly there).
+
+## Next pieces of evidence needed
+
+- Hover each GATE mark on the latest Final-board row and paste the
+  per-test reasons (if marks exist despite the `—` overall result).
+- New Submission ID + time from submit to Failed for the
+  `aichallenge_submit.tar.gz` attempt.
+- If failures persist, escalate to organizers via Slack (per submission
+  guide) with the Submission IDs — same tar ran Oct 10, so this is
+  platform-side until proven otherwise.
 
 ## How to update this log
 
