@@ -23,11 +23,6 @@
   <!-- Control method -->
   <arg name="control_method" default="mpc"
       description="Select control: mpc, pure_pursuit, tiny_lidar_net, pilot_net, joycon, rl_train"/>
-  <!-- Course = 6 SafetyGate challenges by default: gate/topic-follow
-       (config.yaml + obstacle avoidance). Pass practice_mode:=true for
-       Dom-fast solo practice on the closed csv loop (citycircuit). -->
-  <arg name="practice_mode" default="false"
-      description="mpc only: false = gate/topic-follow + obstacle avoidance (6 challenges); true = Dom fast csv-loop solo practice"/>
 
   <!-- Global parameters -->
   <group scoped="false">
@@ -132,14 +127,10 @@
     <group>
       <push-ros-namespace namespace="scenario_planning"/>
 
-      <!-- Vehicle-separated racelines for stability in multi-kart races.
-           Citycircuit uses the upstream closed-loop raceline (as in the
-           organizers' current reference); kashiwanoha ships only the
-           from-garage variant in this package. -->
+      <!-- Customizable: all vehicles use centerline raceline -->
       <let name="lateral_offset_var" value="$(eval '0.0 if \'$(var vehicle_id)\' == \'1\' else (0.35 if \'$(var vehicle_id)\' == \'2\' else -0.35)')" />
-      <let name="trajectory_csv_var" value="$(eval '&quot;$(find-pkg-share simple_trajectory_generator)/data/raceline_awsim_30km.csv&quot; if &quot;$(var track)&quot; == &quot;citycircuit&quot; else &quot;$(find-pkg-share simple_trajectory_generator)/data/$(var track_subdir)raceline_awsim_30km_from_garage.csv&quot;')" />
       <node pkg="simple_trajectory_generator" exec="simple_trajectory_generator_node" name="simple_trajectory_generator" output="screen">
-            <param name="csv_path" value="$(var trajectory_csv_var)"/>
+            <param name="csv_path" value="$(find-pkg-share simple_trajectory_generator)/data/$(var track_subdir)raceline_awsim_30km_from_garage.csv"/>
             <param name="z" value="6.5"/>
             <param name="lateral_offset" value="$(var lateral_offset_var)"/>
       </node>
@@ -159,8 +150,6 @@
     <include file="$(find-pkg-share aichallenge_submit_launch)/launch/control/mpc.launch.xml">
       <arg name="use_sim_time" value="$(var use_sim_time)"/>
       <arg name="track" value="$(var track)"/>
-      <arg name="vehicle_id" value="$(var vehicle_id)"/>
-      <arg name="practice_mode" value="$(var practice_mode)"/>
     </include>
   </group>
 
@@ -185,12 +174,8 @@
   </group>
 
 
-  <!-- Stuck Recovery Controller: practice/battle only. In SafetyGate mode
-       its reverse+boost cycles can ram the obstacle the test is judging
-       (contact = fail), and a stop-zone hold must not be "recovered" out
-       of. Oct 10 gate log shows it firing repeatedly at ~0 velocity. -->
-  <node pkg="stuck_recovery_controller" exec="stuck_recovery_controller_node" name="stuck_recovery_controller" output="screen"
-        if="$(eval &quot;'$(var practice_mode)' == 'true'&quot;)">
+  <!-- Stuck Recovery Controller -->
+  <node pkg="stuck_recovery_controller" exec="stuck_recovery_controller_node" name="stuck_recovery_controller" output="screen">
     <param name="use_sim_time" value="$(var use_sim_time)"/>
   </node>
   <!-- Map -->

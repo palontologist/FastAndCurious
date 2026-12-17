@@ -1,36 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <launch>
   <arg name="use_sim_time" default="true"/>
-  <!-- Gate mode (default): obstacle avoidance ON for the 6 challenges
-       (occupancy-map corridor + /v2x dynamic obstacles in MPC).
-       Practice mode forces it off below for Dom speed. -->
+  <!-- Gate/SafetyGate default: obstacle avoidance ON. (Evaluator launch
+       chain intentionally kept in its proven Oct 10 form - no practice
+       mode selection here; solo practice uses the standalone
+       mpc_controller.launch.py practice_mode:=true.) -->
   <arg name="use_obstacle_avoidance" default="true"/>
   <arg name="track" default="citycircuit"/>
-  <arg name="vehicle_id" default="1"/>
-  <!-- practice_mode=false (default) = gate/topic-follow + avoidance.
-       practice_mode:=true (citycircuit only) = Dom fast solo csv loop. -->
-  <arg name="practice_mode" default="false"/>
-  <let name="config_path_base" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/config_kashiwanoha.yaml&quot; if &quot;$(var track)&quot; == &quot;kashiwanoha&quot; else &quot;$(find-pkg-share multi_purpose_mpc_ros)/config/config.yaml&quot;')" />
-  <let name="ref_vel_path_base" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kashiwanoha.yaml&quot; if &quot;$(var track)&quot; == &quot;kashiwanoha&quot; else (&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel.yaml&quot; if &quot;$(var vehicle_id)&quot; == &quot;1&quot; else (&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kart2_safe.yaml&quot; if &quot;$(var vehicle_id)&quot; == &quot;2&quot; else &quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_kart3_safe.yaml&quot;))')" />
-  <let name="config_path_var" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/practice_config.yaml&quot; if (&quot;$(var practice_mode)&quot; == &quot;true&quot; and &quot;$(var track)&quot; == &quot;citycircuit&quot;) else &quot;$(var config_path_base)&quot;')" />
-  <let name="ref_vel_path_var" value="$(eval '&quot;$(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel_dom.yaml&quot; if (&quot;$(var practice_mode)&quot; == &quot;true&quot; and &quot;$(var track)&quot; == &quot;citycircuit&quot;) else &quot;$(var ref_vel_path_base)&quot;')" />
 
   <node pkg="multi_purpose_mpc_ros" exec="run_mpc_controller.bash"
         name="mpc_controller" output="screen"
-        args="--config_path $(var config_path_var)
-              --ref_vel_path $(var ref_vel_path_var)">
+        args="--config_path $(find-pkg-share multi_purpose_mpc_ros)/config/config.yaml
+              --ref_vel_path $(find-pkg-share multi_purpose_mpc_ros)/config/ref_vel.yaml">
     <param name="use_sim_time" value="$(var use_sim_time)"/>
     <param name="use_boost_acceleration" value="false"/>
-    <param name="use_obstacle_avoidance" value="$(eval '&quot;false&quot; if &quot;$(var practice_mode)&quot; == &quot;true&quot; else &quot;$(var use_obstacle_avoidance)&quot;')"/>
+    <param name="use_obstacle_avoidance" value="$(var use_obstacle_avoidance)"/>
     <param name="use_stats" value="false"/>
-    <!-- Gate/topic mode: do not burn 30 s waiting for a trajectory that may
-         never come; fall back to the (circular_csv) loop after 10 s.
-         Practice mode sets update_by_topic=false, so this is inert there. -->
-    <param name="trajectory_wait_timeout" value="10.0"/>
-    <!-- Practice mode: relay through stuck_recovery's nominal topic.
-         Gate mode: stuck recovery is OFF, so MPC must publish straight to
-         /control/command/control_cmd (remap to itself) - otherwise no
-         publisher reaches the simulator at all. -->
-    <remap from="/control/command/control_cmd" to="$(eval '&quot;/control/command/nominal_control_cmd&quot; if &quot;$(var practice_mode)&quot; == &quot;true&quot; else &quot;/control/command/control_cmd&quot;')"/>
+    <remap from="/control/command/control_cmd" to="/control/command/nominal_control_cmd"/>
   </node>
 </launch>

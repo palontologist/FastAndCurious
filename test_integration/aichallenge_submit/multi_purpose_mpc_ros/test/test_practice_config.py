@@ -52,15 +52,21 @@ def _arg_default(path, name):
 
 
 def test_launch_defaults_cover_gate_challenges():
-    # Course default = 6 SafetyGate challenges (gate/topic-follow mode),
-    # Dom practice is opt-in via practice_mode:=true.
+    # Evaluator launch chain is kept in its proven Oct 10 form: no
+    # practice_mode selection there (solo practice uses the standalone
+    # mpc_controller.launch.py). Custom eval/let constructs in this chain
+    # coincided with platform launch failures in Dec 2026 - keep it plain.
     for rel in ("aichallenge_submit.launch.xml", "reference.launch.xml", "control/mpc.launch.xml"):
-        assert _arg_default(LAUNCH_DIR / rel, "practice_mode") == "false", rel
+        assert _arg_default(LAUNCH_DIR / rel, "practice_mode") is None, rel
     # Obstacle avoidance defaults on (mpc.launch.xml gate path).
     assert _arg_default(LAUNCH_DIR / "control/mpc.launch.xml", "use_obstacle_avoidance") == "true"
-    # Citycircuit trajectory source is the upstream closed-loop raceline.
+    # Control path consistency: MPC remaps to nominal topic AND the
+    # stuck-recovery relay node is launched (unconditional pair, as Oct 10).
+    mpc_text = (LAUNCH_DIR / "control/mpc.launch.xml").read_text()
     ref_text = (LAUNCH_DIR / "reference.launch.xml").read_text()
-    assert "raceline_awsim_30km.csv" in ref_text
+    assert "/control/command/nominal_control_cmd" in mpc_text
+    assert "stuck_recovery_controller_node" in ref_text
+    assert "raceline_awsim_30km_from_garage.csv" in ref_text
 
 
 def test_ref_vel_dom_alignment_and_caps():
