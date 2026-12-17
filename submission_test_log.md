@@ -22,16 +22,19 @@ Record of platform uploads and outcomes. Tar files are gitignored
 - Unit tests (from extracted tar): object-array parser, blocking vs overtake vs narrow geometry, zone entry, config invariants, launch defaults — PASS.
 - Tar structure: single top-level `aichallenge_submit/`, no `__pycache__`, 2.9 MB (< 20 MB limit), Python compiles, launch XML parses.
 
+| 2026-12-16/17 | `d3e13bf` | `aichallenge_submit.tar.gz` (exact official filename, identical bytes to row above) | Same tar as row above, uploaded under the official filename | **FAILED** (user report 2026-12-17, no details shared yet: mode chosen / duration / error text pending). Filename eliminated as a variable; remaining suspects: evaluation-mode selection (Oct 10 success was `sim_mode=safety-gate`; Dec 16 failure was Practice/unrated), submission rate limits on the day (30 min apart, 10/day), or a platform-side build-environment change since Oct 10. |
+
 ## Next upload (pending)
 
-Upload `aichallenge_submit.tar.gz` (exact official filename from
-`create_submit_file.bash`; identical bytes to `submission_gate6.tar.gz`
-@d3e13bf, sha256 `0d2db6f3…`) and, if the dialog offers evaluation modes,
-select safety-gate/ranked rather than Practice (unrated) — Oct 10's
-successful run was `sim_mode=safety-gate`. Record: duration to Failed,
-any error text, and whether logs attach. No build log exists on the page
-(user confirmed 2026-12-16); the Submission/Build ID works with the
-platform's submission download API.
+If the dialog offers evaluation modes, select safety-gate/ranked rather
+than Practice (unrated) — Oct 10's successful run was
+`sim_mode=safety-gate`. Record: new Submission ID, mode chosen, duration
+to Failed, any error text, and whether logs attach. No build log exists
+on the page (user confirmed 2026-12-16); the Submission/Build ID works
+with the platform's submission download API. If failures persist across
+modes/tars, escalate to organizers via Slack (per submission guide) with
+the Submission IDs — same tar ran Oct 10, so this is platform-side until
+proven otherwise.
 
 ## How to update this log
 
